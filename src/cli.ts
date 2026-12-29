@@ -81,7 +81,7 @@ GMAIL COMMANDS
         --body <b>              Message body (required)
         --cc <emails>           CC recipients (comma-separated)
         --bcc <emails>          BCC recipients (comma-separated)
-        --reply-to <messageId>  Reply to message (sets headers and thread)
+        --reply-to <id>         Reply to message or thread ID (sets headers and thread)
         --attach <file>         Attach file (use multiple times for multiple files)
 
   gmcli <email> url <threadIds...>
