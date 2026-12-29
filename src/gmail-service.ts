@@ -11,6 +11,45 @@ type GmailMessage = gmail_v1.Schema$Message;
 type GmailThread = gmail_v1.Schema$Thread;
 type GmailDraft = gmail_v1.Schema$Draft;
 
+const ENCODED_WORD_PATTERN = /^=\?[^?\s]+\?[bBqQ]\?[^?\s]*\?=$/;
+// 42 bytes -> 56 base64 chars -> 68-char encoded-word, leaving room for "Subject: " within 78 chars.
+const MAX_ENCODED_WORD_BYTES = 42;
+
+function isValidEncodedWordSequence(value: string): boolean {
+	const tokens = value.split(/(?:\r\n[ \t]+|[ \t]+)/);
+	return tokens.length > 0 && tokens.every((token) => ENCODED_WORD_PATTERN.test(token));
+}
+
+export function encodeMimeHeaderValue(value: string): string {
+	if (isValidEncodedWordSequence(value)) {
+		return value;
+	}
+	if (!/[^\x00-\x7F]/.test(value)) {
+		return value;
+	}
+
+	const encodedWords: string[] = [];
+	let chunk = "";
+	let chunkBytes = 0;
+
+	for (const char of value) {
+		const charBytes = Buffer.byteLength(char, "utf8");
+		if (chunkBytes + charBytes > MAX_ENCODED_WORD_BYTES && chunk.length > 0) {
+			encodedWords.push(`=?UTF-8?B?${Buffer.from(chunk, "utf8").toString("base64")}?=`);
+			chunk = "";
+			chunkBytes = 0;
+		}
+		chunk += char;
+		chunkBytes += charBytes;
+	}
+
+	if (chunk.length > 0) {
+		encodedWords.push(`=?UTF-8?B?${Buffer.from(chunk, "utf8").toString("base64")}?=`);
+	}
+
+	return encodedWords.join("\r\n ");
+}
+
 export interface ThreadSearchResult {
 	threads: Array<{
 		id: string;
@@ -434,7 +473,7 @@ export class GmailService {
 			`To: ${to.join(", ")}`,
 			options.cc?.length ? `Cc: ${options.cc.join(", ")}` : "",
 			options.bcc?.length ? `Bcc: ${options.bcc.join(", ")}` : "",
-			`Subject: ${subject}`,
+			`Subject: ${encodeMimeHeaderValue(subject)}`,
 			inReplyTo ? `In-Reply-To: ${inReplyTo}` : "",
 			references ? `References: ${references}` : "",
 			"MIME-Version: 1.0",
@@ -578,7 +617,7 @@ export class GmailService {
 			`To: ${to.join(", ")}`,
 			options.cc?.length ? `Cc: ${options.cc.join(", ")}` : "",
 			options.bcc?.length ? `Bcc: ${options.bcc.join(", ")}` : "",
-			`Subject: ${subject}`,
+			`Subject: ${encodeMimeHeaderValue(subject)}`,
 			inReplyTo ? `In-Reply-To: ${inReplyTo}` : "",
 			references ? `References: ${references}` : "",
 			"MIME-Version: 1.0",
