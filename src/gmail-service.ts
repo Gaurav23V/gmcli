@@ -346,6 +346,59 @@ export class GmailService {
 		return labels.map((l) => nameToId.get(l.toLowerCase()) || l);
 	}
 
+	private async resolveReplyTarget(
+		gmail: any,
+		replyTo: string,
+	): Promise<{ inReplyTo?: string; references?: string; threadId?: string }> {
+		let targetMessage: GmailMessage | undefined;
+		let threadId: string | undefined;
+
+		try {
+			const msg = await gmail.users.messages.get({
+				userId: "me",
+				id: replyTo,
+				format: "metadata",
+				metadataHeaders: ["Message-ID", "References"],
+			});
+			targetMessage = msg.data;
+			threadId = msg.data.threadId || undefined;
+		} catch {
+			try {
+				const thread = await gmail.users.threads.get({
+					userId: "me",
+					id: replyTo,
+					format: "metadata",
+					metadataHeaders: ["Message-ID", "References"],
+				});
+				const messages: GmailMessage[] = thread.data.messages || [];
+				if (messages.length === 0) {
+					throw new Error("Thread has no messages");
+				}
+				targetMessage = messages.reduce((latest, message) => {
+					const latestDate = Number(latest.internalDate || 0);
+					const messageDate = Number(message.internalDate || 0);
+					return messageDate >= latestDate ? message : latest;
+				});
+				threadId = targetMessage.threadId || thread.data.id || undefined;
+			} catch (e) {
+				throw new Error(
+					`Could not resolve --reply-to '${replyTo}' as a message ID or thread ID` +
+						(e instanceof Error && e.message ? `: ${e.message}` : ""),
+				);
+			}
+		}
+
+		const headers = targetMessage?.payload?.headers || [];
+		const messageId = headers.find((h: any) => h.name === "Message-ID")?.value;
+		const existingRefs = headers.find((h: any) => h.name === "References")?.value;
+
+		return {
+			inReplyTo: messageId || undefined,
+			references: messageId ? (existingRefs ? `${existingRefs} ${messageId}` : messageId) : undefined,
+			threadId,
+		};
+	}
+
 	async createDraft(
 		email: string,
 		to: string[],
@@ -365,23 +418,12 @@ export class GmailService {
 		let references: string | undefined;
 		let threadId = options.threadId;
 
-		// If replying to a specific message, fetch its headers
+		// If replying to a specific message or thread, resolve its headers
 		if (options.replyToMessageId) {
-			const msg = await gmail.users.messages.get({
-				userId: "me",
-				id: options.replyToMessageId,
-				format: "metadata",
-				metadataHeaders: ["Message-ID", "References"],
-			});
-			const headers = msg.data.payload?.headers || [];
-			const messageId = headers.find((h: any) => h.name === "Message-ID")?.value;
-			const existingRefs = headers.find((h: any) => h.name === "References")?.value;
-
-			if (messageId) {
-				inReplyTo = messageId;
-				references = existingRefs ? `${existingRefs} ${messageId}` : messageId;
-			}
-			threadId = threadId || msg.data.threadId;
+			const resolved = await this.resolveReplyTarget(gmail, options.replyToMessageId);
+			inReplyTo = resolved.inReplyTo;
+			references = resolved.references;
+			threadId = threadId || resolved.threadId;
 		}
 
 		const hasAttachments = options.attachments && options.attachments.length > 0;
@@ -520,23 +562,12 @@ export class GmailService {
 		let references: string | undefined;
 		let threadId: string | undefined;
 
-		// If replying to a specific message, fetch its headers
+		// If replying to a specific message or thread, resolve its headers
 		if (options.replyToMessageId) {
-			const msg = await gmail.users.messages.get({
-				userId: "me",
-				id: options.replyToMessageId,
-				format: "metadata",
-				metadataHeaders: ["Message-ID", "References"],
-			});
-			const headers = msg.data.payload?.headers || [];
-			const messageId = headers.find((h: any) => h.name === "Message-ID")?.value;
-			const existingRefs = headers.find((h: any) => h.name === "References")?.value;
-
-			if (messageId) {
-				inReplyTo = messageId;
-				references = existingRefs ? `${existingRefs} ${messageId}` : messageId;
-			}
-			threadId = msg.data.threadId || undefined;
+			const resolved = await this.resolveReplyTarget(gmail, options.replyToMessageId);
+			inReplyTo = resolved.inReplyTo;
+			references = resolved.references;
+			threadId = resolved.threadId;
 		}
 
 		const hasAttachments = options.attachments && options.attachments.length > 0;
