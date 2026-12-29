@@ -16,7 +16,7 @@
 		"test": "npm run build && node --test test/*.test.mjs",
 		"check": "biome check src/ --write --diagnostic-level=error && tsgo --noEmit",
 		"prepublishOnly": "npm run build",
-		"prepare": "husky"
+		"prepare": "npm run build"
 	},
 	"dependencies": {
 		"google-auth-library": "^10.1.0",
