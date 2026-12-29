@@ -50,6 +50,14 @@ export function encodeMimeHeaderValue(value: string): string {
 	return encodedWords.join("\r\n ");
 }
 
+interface SendAsIdentity {
+	sendAsEmail?: string | null;
+	displayName?: string | null;
+	isPrimary?: boolean | null;
+	isDefault?: boolean | null;
+	verificationStatus?: string | null;
+}
+
 export interface ThreadSearchResult {
 	threads: Array<{
 		id: string;
@@ -438,12 +446,68 @@ export class GmailService {
 		};
 	}
 
+	private async getSendAsList(gmail: any): Promise<SendAsIdentity[] | null> {
+		try {
+			const response = await gmail.users.settings.sendAs.list({ userId: "me" });
+			return response?.data?.sendAs || [];
+		} catch {
+			return null;
+		}
+	}
+
+	private formatFromHeader(address: string, displayName?: string | null): string {
+		const name = displayName?.trim();
+		if (!name) return address;
+		const formattedName = /[^\x20-\x7E]/.test(name)
+			? `=?UTF-8?B?${Buffer.from(name, "utf8").toString("base64")}?=`
+			: /^[A-Za-z0-9 _.'-]+$/.test(name)
+				? name
+				: `"${name.replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
+		return `${formattedName} <${address}>`;
+	}
+
+	private async resolveFromHeader(email: string, gmail: any, from?: string): Promise<string> {
+		const aliases = await this.getSendAsList(gmail);
+
+		if (from) {
+			const requestedAlias = from.trim();
+			if (aliases === null) {
+				throw new Error(`Unable to verify send-as alias '${requestedAlias}' for account '${email}'`);
+			}
+			const normalizedRequested = requestedAlias.toLowerCase();
+			const alias = aliases.find((entry) => (entry.sendAsEmail || "").trim().toLowerCase() === normalizedRequested);
+			if (!alias) {
+				throw new Error(`Unknown send-as alias '${requestedAlias}' for account '${email}'`);
+			}
+			if (alias.verificationStatus && alias.verificationStatus !== "accepted") {
+				throw new Error(
+					`Send-as alias '${requestedAlias}' is not verified for account '${email}' (status: ${alias.verificationStatus})`,
+				);
+			}
+			return this.formatFromHeader(alias.sendAsEmail || requestedAlias, alias.displayName);
+		}
+
+		if (aliases !== null) {
+			const normalizedEmail = email.trim().toLowerCase();
+			const primary =
+				aliases.find((entry) => (entry.sendAsEmail || "").trim().toLowerCase() === normalizedEmail) ||
+				aliases.find((entry) => entry.isPrimary) ||
+				aliases.find((entry) => entry.isDefault);
+			if (primary) {
+				return this.formatFromHeader(primary.sendAsEmail || email, primary.displayName);
+			}
+		}
+
+		return email;
+	}
+
 	async createDraft(
 		email: string,
 		to: string[],
 		subject: string,
 		body: string,
 		options: {
+			from?: string;
 			cc?: string[];
 			bcc?: string[];
 			threadId?: string;
@@ -452,6 +516,7 @@ export class GmailService {
 		} = {},
 	): Promise<GmailDraft> {
 		const gmail = this.getGmailClient(email);
+		const fromHeader = await this.resolveFromHeader(email, gmail, options.from);
 
 		let inReplyTo: string | undefined;
 		let references: string | undefined;
@@ -469,7 +534,7 @@ export class GmailService {
 		const boundary = `boundary_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
 		const headers = [
-			`From: ${email}`,
+			`From: ${fromHeader}`,
 			`To: ${to.join(", ")}`,
 			options.cc?.length ? `Cc: ${options.cc.join(", ")}` : "",
 			options.bcc?.length ? `Bcc: ${options.bcc.join(", ")}` : "",
@@ -593,9 +658,10 @@ export class GmailService {
 		to: string[],
 		subject: string,
 		body: string,
-		options: { cc?: string[]; bcc?: string[]; replyToMessageId?: string; attachments?: string[] } = {},
+		options: { from?: string; cc?: string[]; bcc?: string[]; replyToMessageId?: string; attachments?: string[] } = {},
 	): Promise<GmailMessage> {
 		const gmail = this.getGmailClient(email);
+		const fromHeader = await this.resolveFromHeader(email, gmail, options.from);
 
 		let inReplyTo: string | undefined;
 		let references: string | undefined;
@@ -613,7 +679,7 @@ export class GmailService {
 		const boundary = `boundary_${Date.now()}_${Math.random().toString(36).slice(2)}`;
 
 		const headers = [
-			`From: ${email}`,
+			`From: ${fromHeader}`,
 			`To: ${to.join(", ")}`,
 			options.cc?.length ? `Cc: ${options.cc.join(", ")}` : "",
 			options.bcc?.length ? `Bcc: ${options.bcc.join(", ")}` : "",

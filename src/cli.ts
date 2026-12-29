@@ -79,6 +79,7 @@ GMAIL COMMANDS
         --to <emails>           Recipients (comma-separated, required)
         --subject <s>           Subject line (required)
         --body <b>              Message body (required)
+        --from <alias>          Send from a verified send-as alias
         --cc <emails>           CC recipients (comma-separated)
         --bcc <emails>          BCC recipients (comma-separated)
         --reply-to <id>         Reply to message or thread ID (sets headers and thread)
@@ -477,6 +478,7 @@ async function handleDrafts(account: string, args: string[]) {
 			const { values } = parseArgs({
 				args: rest,
 				options: {
+					from: { type: "string" },
 					to: { type: "string" },
 					cc: { type: "string" },
 					bcc: { type: "string" },
@@ -491,6 +493,7 @@ async function handleDrafts(account: string, args: string[]) {
 				error("Usage: <email> drafts create --to <emails> --subject <subj> --body <body>");
 			}
 			const draft = await service.createDraft(account, values.to.split(","), values.subject, values.body, {
+				from: values.from,
 				cc: values.cc?.split(","),
 				bcc: values.bcc?.split(","),
 				threadId: values.thread,
@@ -509,6 +512,7 @@ async function handleSend(account: string, args: string[]) {
 	const { values } = parseArgs({
 		args,
 		options: {
+			from: { type: "string" },
 			to: { type: "string" },
 			cc: { type: "string" },
 			bcc: { type: "string" },
@@ -524,6 +528,7 @@ async function handleSend(account: string, args: string[]) {
 	}
 
 	const msg = await service.sendMessage(account, values.to.split(","), values.subject, values.body, {
+		from: values.from,
 		cc: values.cc?.split(","),
 		bcc: values.bcc?.split(","),
 		replyToMessageId: values["reply-to"],
