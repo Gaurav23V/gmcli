@@ -17,7 +17,14 @@ export class AccountStorage {
 
 	private ensureConfigDir(): void {
 		if (!fs.existsSync(CONFIG_DIR)) {
-			fs.mkdirSync(CONFIG_DIR, { recursive: true });
+			fs.mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
+		}
+		fs.chmodSync(CONFIG_DIR, 0o700);
+		if (fs.existsSync(ACCOUNTS_FILE)) {
+			fs.chmodSync(ACCOUNTS_FILE, 0o600);
+		}
+		if (fs.existsSync(CREDENTIALS_FILE)) {
+			fs.chmodSync(CREDENTIALS_FILE, 0o600);
 		}
 	}
 
@@ -35,7 +42,8 @@ export class AccountStorage {
 	}
 
 	private saveAccounts(): void {
-		fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(Array.from(this.accounts.values()), null, 2));
+		fs.writeFileSync(ACCOUNTS_FILE, JSON.stringify(Array.from(this.accounts.values()), null, 2), { mode: 0o600 });
+		fs.chmodSync(ACCOUNTS_FILE, 0o600);
 	}
 
 	addAccount(account: EmailAccount): void {
@@ -62,7 +70,8 @@ export class AccountStorage {
 	}
 
 	setCredentials(clientId: string, clientSecret: string): void {
-		fs.writeFileSync(CREDENTIALS_FILE, JSON.stringify({ clientId, clientSecret }, null, 2));
+		fs.writeFileSync(CREDENTIALS_FILE, JSON.stringify({ clientId, clientSecret }, null, 2), { mode: 0o600 });
+		fs.chmodSync(CREDENTIALS_FILE, 0o600);
 	}
 
 	getCredentials(): { clientId: string; clientSecret: string } | null {
