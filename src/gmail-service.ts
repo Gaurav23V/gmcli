@@ -504,7 +504,7 @@ export class GmailService {
 			userId: "me",
 			requestBody: { id: draftId },
 		});
-		return response.data.message!;
+		return response.data;
 	}
 
 	async sendMessage(
